@@ -1,0 +1,48 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+.dart_tool/
+.flutter-plugins-dependencies
+.packages
+/build/
+/coverage/
+pubspec.lock
+**/local.properties
+third_party/
+
+# Native prebuilts downloaded or built locally
+android/src/main/jniLibs/**/*.so
+ios/Frameworks/
+ios/TinyASR.xcframework/
+*.xcframework
+native-out/
+
+# Local models used only for development / tests
+models/
+*.tzf
+*.tzf.gz
+*.tpar
+*.tpar.gz
+silero_vad.onnx
+silero_vad.onnx.gz
+tinylid.bin
+tinylid.bin.gz

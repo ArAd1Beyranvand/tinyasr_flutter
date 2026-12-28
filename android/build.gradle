@@ -1,0 +1,157 @@
+group = "com.vahid75hj.tinyasr_flutter"
+version = "0.1.0"
+
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+
+    dependencies {
+        classpath("com.android.tools.build:gradle:9.3.1")
+    }
+}
+
+rootProject.allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+apply plugin: "com.android.library"
+
+def tinyasrVersion = "0.1.0"
+def githubRepo = "vahid75hj/tinyasr_flutter"
+def jniRoot = file("src/main/jniLibs")
+def abis = ["arm64-v8a", "armeabi-v7a", "x86_64"]
+
+def localOverride = {
+    def env = System.getenv("TINYASR_NATIVE_DIR")
+    if (env != null && !env.isEmpty()) {
+        return file(env)
+    }
+    if (project.hasProperty("tinyasrNativeDir")) {
+        return file(project.property("tinyasrNativeDir"))
+    }
+    return null
+}()
+
+def sha256Of = { File f ->
+    def digest = java.security.MessageDigest.getInstance("SHA-256")
+    f.withInputStream { ins ->
+        byte[] buf = new byte[8192]
+        int n
+        while ((n = ins.read(buf)) > 0) {
+            digest.update(buf, 0, n)
+        }
+    }
+    return digest.digest().collect { String.format("%02x", it) }.join()
+}
+
+tasks.register("prepareTinyasrNative") {
+    outputs.dir(jniRoot)
+    doLast {
+        jniRoot.mkdirs()
+        if (localOverride != null) {
+            logger.lifecycle("tinyasr_flutter: using local native override ${localOverride}")
+            abis.each { abi ->
+                def src = new File(localOverride, "${abi}/libtinyasr.so")
+                if (!src.exists()) {
+                    src = new File(localOverride, "libtinyasr.so")
+                }
+                if (!src.exists()) {
+                    throw new GradleException(
+                        "TINYASR_NATIVE_DIR is set but ${abi}/libtinyasr.so was not found under ${localOverride}"
+                    )
+                }
+                def destDir = new File(jniRoot, abi)
+                destDir.mkdirs()
+                java.nio.file.Files.copy(
+                    src.toPath(),
+                    new File(destDir, "libtinyasr.so").toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+            }
+            return
+        }
+
+        def missing = abis.findAll { abi ->
+            !new File(jniRoot, "${abi}/libtinyasr.so").exists()
+        }
+        if (missing.isEmpty()) {
+            logger.lifecycle("tinyasr_flutter: using existing jniLibs")
+            return
+        }
+
+        def checksumsUrl = "https://github.com/${githubRepo}/releases/download/v${tinyasrVersion}/SHA256SUMS"
+        def checksums = [:]
+        try {
+            def text = new URL(checksumsUrl).getText("UTF-8")
+            text.eachLine { line ->
+                def parts = line.trim().split(/\s+/)
+                if (parts.length >= 2) {
+                    checksums[parts[1].replace("*", "")] = parts[0].toLowerCase()
+                }
+            }
+        } catch (Exception e) {
+            throw new GradleException(
+                "Could not download TinyASR native checksums from ${checksumsUrl}. " +
+                "Tag v${tinyasrVersion} so GitHub Actions can publish libtinyasr.so, " +
+                "or set TINYASR_NATIVE_DIR / -PtinyasrNativeDir to a local build. (${e.message})"
+            )
+        }
+
+        missing.each { abi ->
+            def asset = "libtinyasr-${abi}.so"
+            def url = "https://github.com/${githubRepo}/releases/download/v${tinyasrVersion}/${asset}"
+            def destDir = new File(jniRoot, abi)
+            destDir.mkdirs()
+            def dest = new File(destDir, "libtinyasr.so")
+            logger.lifecycle("tinyasr_flutter: downloading ${url}")
+            dest.withOutputStream { out ->
+                new URL(url).withInputStream { ins -> out << ins }
+            }
+            def expected = checksums[asset]
+            if (expected == null) {
+                dest.delete()
+                throw new GradleException("SHA256SUMS has no entry for ${asset}")
+            }
+            def actual = sha256Of(dest)
+            if (actual != expected) {
+                dest.delete()
+                throw new GradleException(
+                    "SHA-256 mismatch for ${asset}: expected ${expected}, got ${actual}"
+                )
+            }
+        }
+    }
+}
+
+android {
+    namespace = "com.vahid75hj.tinyasr_flutter"
+    compileSdk = 36
+    ndkVersion = android.ndkVersion
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    defaultConfig {
+        minSdk = 24
+    }
+
+    sourceSets {
+        main {
+            jniLibs.srcDirs = ["src/main/jniLibs"]
+        }
+    }
+}
+
+afterEvaluate {
+    tasks.matching { it.name.startsWith("preBuild") || it.name.contains("JniLib") || it.name.contains("merge") }.configureEach {
+        dependsOn("prepareTinyasrNative")
+    }
+    tasks.named("preBuild").configure { dependsOn("prepareTinyasrNative") }
+}
