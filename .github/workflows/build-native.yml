@@ -1,0 +1,114 @@
+name: build-native
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk
+      - name: Install Android NDK
+        uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r27c
+      - name: Clone tinyasr
+        run: git clone --depth 1 https://github.com/dkaraush/tinyasr.git third_party/tinyasr
+      - name: Build Android libraries
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          mkdir -p native-out/android
+          declare -A ABI_MAP=(
+            [aarch64-linux-android]=arm64-v8a
+            [armv7-linux-androideabi]=armeabi-v7a
+            [x86_64-linux-android]=x86_64
+          )
+          for triple in "${!ABI_MAP[@]}"; do
+            abi="${ABI_MAP[$triple]}"
+            cargo ndk -t "$abi" --platform 24 --manifest-path third_party/tinyasr/Cargo.toml -- \
+              rustc --release --features c-api --crate-type cdylib
+            mkdir -p "native-out/android/${abi}"
+            cp "third_party/tinyasr/target/${triple}/release/libtinyasr.so" \
+              "native-out/android/${abi}/libtinyasr.so"
+            cp "native-out/android/${abi}/libtinyasr.so" "libtinyasr-${abi}.so"
+          done
+      - name: Upload Android artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-libs
+          path: libtinyasr-*.so
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+      - name: Clone tinyasr
+        run: git clone --depth 1 https://github.com/dkaraush/tinyasr.git third_party/tinyasr
+      - name: Build iOS static libraries
+        run: |
+          set -euo pipefail
+          for triple in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios; do
+            cargo build --release --features c-api --target "$triple" \
+              --manifest-path third_party/tinyasr/Cargo.toml
+          done
+          mkdir -p native-out/ios
+          lipo -create \
+            third_party/tinyasr/target/aarch64-apple-ios-sim/release/libtinyasr.a \
+            third_party/tinyasr/target/x86_64-apple-ios/release/libtinyasr.a \
+            -output native-out/ios/libtinyasr-sim.a
+          xcodebuild -create-xcframework \
+            -library third_party/tinyasr/target/aarch64-apple-ios/release/libtinyasr.a \
+            -headers third_party/tinyasr/include \
+            -library native-out/ios/libtinyasr-sim.a \
+            -headers third_party/tinyasr/include \
+            -output native-out/TinyASR.xcframework
+          ditto -c -k --keepParent native-out/TinyASR.xcframework TinyASR.xcframework.zip
+      - name: Upload iOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-xcframework
+          path: TinyASR.xcframework.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Collect assets
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp dist/android-libs/libtinyasr-*.so out/
+          cp dist/ios-xcframework/TinyASR.xcframework.zip out/
+          (cd out && sha256sum * > SHA256SUMS)
+          cat out/SHA256SUMS
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            out/libtinyasr-arm64-v8a.so
+            out/libtinyasr-armeabi-v7a.so
+            out/libtinyasr-x86_64.so
+            out/TinyASR.xcframework.zip
+            out/SHA256SUMS
+          generate_release_notes: true

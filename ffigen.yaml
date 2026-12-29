@@ -1,0 +1,33 @@
+# Run with `dart run ffigen --config ffigen.yaml`.
+# Headers are copied from https://github.com/dkaraush/tinyasr/tree/main/include
+name: TinyAsrBindings
+description: |
+  Bindings for dkaraush/tinyasr C API (`tinyasr.h` and `tinylid.h`).
+
+  Regenerate with `dart run ffigen --config ffigen.yaml`.
+output: "lib/src/bindings/tinyasr_bindings.dart"
+headers:
+  entry-points:
+    - "src/tinyasr.h"
+    - "src/tinylid.h"
+  include-directives:
+    - "src/tinyasr.h"
+    - "src/tinylid.h"
+functions:
+  include:
+    - "tinyasr_.*"
+    - "tinylid_.*"
+structs:
+  include:
+    - "tinyasr_.*"
+    - "TinylidModel"
+typedefs:
+  include:
+    - "tinyasr_.*"
+    - "tinylid_.*"
+comments:
+  style: any
+  length: full
+preamble: |
+  // coverage:ignore-file
+  // ignore_for_file: type=lint, camel_case_types, non_constant_identifier_names
