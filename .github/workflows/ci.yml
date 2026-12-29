@@ -24,7 +24,7 @@ jobs:
         run: flutter test
       - name: Example pub get
         run: flutter pub get
-        working_directory: example
+        working-directory: example
       - name: Analyze example
         run: flutter analyze
-        working_directory: example
+        working-directory: example
