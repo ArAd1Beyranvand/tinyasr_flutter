@@ -80,13 +80,15 @@ build_android() {
     cargo install cargo-ndk
   fi
   rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-  declare -A ABI_MAP=(
-    [aarch64-linux-android]=arm64-v8a
-    [armv7-linux-androideabi]=armeabi-v7a
-    [x86_64-linux-android]=x86_64
-  )
-  for triple in "${!ABI_MAP[@]}"; do
-    abi="${ABI_MAP[$triple]}"
+  # TinyASR uses NEON assembly on 32-bit ARM Android; rustc leaves NEON off by default.
+  export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS="${CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS:+$CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS }-C target-feature=+neon"
+  # Indexed pairs keep this loop working on macOS /bin/bash 3.2.
+  local triples=(aarch64-linux-android armv7-linux-androideabi x86_64-linux-android)
+  local abis=(arm64-v8a armeabi-v7a x86_64)
+  local i triple abi dest
+  for i in "${!triples[@]}"; do
+    triple="${triples[$i]}"
+    abi="${abis[$i]}"
     echo "==> Android $triple ($abi)"
     dest="$OUT_DIR/android/$abi"
     mkdir -p "$dest"

@@ -29,8 +29,12 @@ jobs:
       - name: Build Android libraries
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+          # TinyASR uses NEON assembly on 32-bit ARM Android; rustc leaves NEON off by default.
+          CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS: "-C target-feature=+neon"
         run: |
           set -euo pipefail
+          # cargo-ndk runs `cargo metadata` in the current directory before honoring --manifest-path.
+          test -f third_party/tinyasr/Cargo.toml
           mkdir -p native-out/android
           declare -A ABI_MAP=(
             [aarch64-linux-android]=arm64-v8a
@@ -39,8 +43,11 @@ jobs:
           )
           for triple in "${!ABI_MAP[@]}"; do
             abi="${ABI_MAP[$triple]}"
-            cargo ndk -t "$abi" --platform 24 --manifest-path third_party/tinyasr/Cargo.toml -- \
-              rustc --release --features c-api --crate-type cdylib
+            (
+              cd third_party/tinyasr
+              cargo ndk -t "$abi" --platform 24 -- \
+                rustc --release --features c-api --crate-type cdylib
+            )
             mkdir -p "native-out/android/${abi}"
             cp "third_party/tinyasr/target/${triple}/release/libtinyasr.so" \
               "native-out/android/${abi}/libtinyasr.so"
